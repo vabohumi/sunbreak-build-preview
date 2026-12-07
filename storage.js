@@ -19,6 +19,23 @@ export function read(db, fallback) {
   });
 }
 
+export function readCatalogFile(db) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('profile').objectStore('profile').get('game-catalog');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export function saveCatalogFile(db, bytes) {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('profile', 'readwrite');
+    transaction.objectStore('profile').put(bytes, 'game-catalog');
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('データを端末に保存できませんでした。'));
+  });
+}
+
 export function write(db, currentRevision, records) {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('profile', 'readwrite');

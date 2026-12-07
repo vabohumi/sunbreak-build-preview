@@ -43,6 +43,14 @@ details+details{border-top:1px solid var(--line)}
 .reference-photo{display:block;max-width:100%;max-height:28rem;object-fit:contain;border:1px solid var(--line);border-radius:.45rem}
 .photo-name{overflow-wrap:anywhere;margin-bottom:.4rem}
 .ocr-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.guide-count{font-weight:700;color:var(--forest);margin:1rem 0 .25rem}
+.guide-count:empty{display:none}
+.skill-group{margin-top:1.1rem}
+.skill-effect,.skill-levels dd{white-space:pre-line}
+.skill-levels{margin:.5rem 0}
+.skill-levels div{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.45rem;border-top:1px solid var(--line);padding:.4rem 0}
+.skill-levels dt{font-weight:700;color:var(--forest)}
+.skill-levels dd{margin:0}
 .comparison{border-collapse:collapse;width:100%;table-layout:fixed;margin:.55rem 0 1rem}
 .comparison th,.comparison td{padding:.45rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .comparison th:first-child{width:26%}

@@ -2,7 +2,7 @@ import {parts, weaponTypes} from './engine.js';
 import {normalizeWeakness} from './weakness.js';
 
 export const appVersion = '0.1.0';
-export const initial = () => ({progress: {hr: null, mr: null, research: null, dlc: null, flags: {}}, owned: {}, charms: [], sets: [], query: null, weakness: []});
+export const initial = () => ({progress: {hr: null, mr: null, research: null, dlc: true, flags: {}}, owned: {}, charms: [], sets: [], query: null, weakness: []});
 export const validId = id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(id) &&
   !Object.hasOwn(Object.prototype, id);
 const integer = (value, max, min = 0) => Number.isInteger(value) && value >= min && value <= max;
@@ -10,7 +10,7 @@ const list = (value, max) => Array.isArray(value) && value.length <= max;
 const object = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
 const name = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 80;
 const slots = value => list(value, 3) && value.every(level => integer(level, 4, 1));
-const elements = ['無','火','水','雷','氷','龍'];
+const elements = ['無','火','水','雷','氷','龍','毒','麻痺','睡眠','爆破'];
 export {elements};
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -45,6 +45,7 @@ export function validateCatalog(data) {
 export function validateQuery(query, data, charms, allowMissing = false) {
   check(object(query) && weaponTypes.includes(query.weaponType), '武器種を選択してください。');
   check(['owned','craft','all'].includes(query.scope) && (query.element === '' || elements.includes(query.element)), '検索範囲・属性を確認してください。');
+  check(query.includeUnknown === undefined || typeof query.includeUnknown === 'boolean', '解放未確認候補の設定を確認してください。');
   check(list(query.rules, 500), 'スキル条件が多すぎます。');
   const seen = new Set();
   for (const rule of query.rules) {
@@ -117,6 +118,14 @@ export async function loadCatalog() {
   if (bytes.byteLength !== manifest.bytes || await digest(bytes) !== manifest.sha256) throw new Error('カタログの整合性を確認できません。');
   const data = validateCatalog(JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)));
   if (data.version !== manifest.dataVersion) throw new Error('カタログの版が一致しません。');
+  return {data, localImport: manifest.localImport};
+}
+
+export async function readDeviceCatalog(bytes, expected) {
+  check(expected && bytes.byteLength === expected.bytes && await digest(bytes) === expected.sha256,
+    'この版に対応する実データファイルを選んでください。');
+  const data = validateCatalog(JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)));
+  check(data.kind === 'game' && data.version === expected.version, '実データの版が一致しません。');
   return data;
 }
 
