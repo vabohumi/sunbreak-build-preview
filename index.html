@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#20382d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="装備検索">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>サンブレイク装備シミュレーター</title>
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-head"><div class="shell brand"><img src="./icon-192.png" width="50" height="50" alt=""><div><p>モンスターハンターライズ：サンブレイク</p><h1>装備シミュレーター</h1></div></div></header>
+  <div class="shell">
+    <p id="dataset" class="dataset">データを準備しています。</p>
+    <nav aria-label="メイン" id="nav">
+      <a href="#search">検索</a><a href="#inventory">所持品</a><a href="#sets">マイセット</a><a href="#weakness">弱点</a><a href="#settings">設定</a>
+    </nav>
+    <p id="global-status" role="status" hidden></p>
+    <main id="app" tabindex="-1"><p>読み込み中…</p></main>
+    <footer>非公式ファンツール · 保存と計算はこの端末内</footer>
+  </div>
+</body>
+</html>
+
