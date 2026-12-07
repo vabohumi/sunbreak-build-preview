@@ -1,5 +1,8 @@
 :root{color-scheme:light;--forest:#20382d;--ink:#151a17;--paper:#f3efe5;--surface:#fffdf7;--gold:#c7a968;--line:#d6cdbb;--muted:#4b5a50;--danger:#8e332c;font:100%/1.55 system-ui,sans-serif;color:var(--ink);background:var(--paper)}
 *{box-sizing:border-box}
+ruby{ruby-position:over}
+rt{font-size:.56em;line-height:1}
+rt::before{content:attr(data-reading)}
 body{margin:0}
 .shell{width:min(100% - 2rem, 50rem);margin-inline:auto}
 .site-head{background:var(--forest);color:var(--surface);border-bottom:4px solid var(--gold)}

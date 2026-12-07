@@ -3,6 +3,7 @@ import {appVersion, initial, elements, loadCatalog, readDeviceCatalog, setSnapsh
 import {openStore, read, write, backup, importBackup, saveEquipmentFile, readCatalogFile, saveCatalogFile} from './storage.js';
 import {readCharmPhoto} from './charm-ocr.js';
 import {recommendedSkills} from './skill-guide.js';
+import {showFurigana} from './furigana.js';
 
 const app = document.querySelector('#app');
 const globalStatus = document.querySelector('#global-status');
@@ -628,7 +629,9 @@ function settingsView() {
       picker.disabled = true;
       feedback.textContent = 'データを確認しています…';
       try {
-        if (selected.size !== deviceCatalogInfo.bytes) throw new Error('この版に対応する実データファイルを選んでください。');
+        if (selected.size !== deviceCatalogInfo.bytes && selected.size !== deviceCatalogInfo.previous?.bytes) {
+          throw new Error('この版に対応する実データファイルを選んでください。');
+        }
         const bytes = await selected.arrayBuffer();
         await readDeviceCatalog(bytes, deviceCatalogInfo);
         await saveCatalogFile(db, bytes);
@@ -641,7 +644,8 @@ function settingsView() {
       }
     }});
     app.append(panel(heading('実データの読み込み'), p(deviceCatalogActive
-      ? 'この端末に取り込んだ実データを使用しています。'
+      ? (catalog.readings ? 'この端末に取り込んだ実データを使用しています。'
+        : '以前の実データを使用しています。装備名やスキル説明にもふりがなを付けるには、最新版のファイルを選んでください。')
       : 'ファイルアプリなどに保存した sunbreak-catalog-import.json を選んでください。読み込みは端末内で完了します。'),
       label('実データファイル', picker), feedback));
   }
@@ -842,6 +846,7 @@ try {
   if (deviceCatalogInfo && !deviceCatalogActive) dataset.append('　', node('a', {href: '#settings'}, '実データを読み込む'));
   addEventListener('hashchange', () => { render(); app.focus({preventScroll: true}); });
   render();
+  showFurigana(catalog.readings);
   setupPwa();
 } catch (error) {
   app.replaceChildren(panel(heading('起動できませんでした'), p(errorText(error), 'error'),

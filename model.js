@@ -122,7 +122,9 @@ export async function loadCatalog() {
 }
 
 export async function readDeviceCatalog(bytes, expected) {
-  check(expected && bytes.byteLength === expected.bytes && await digest(bytes) === expected.sha256,
+  const allowed = expected ? [expected, expected.previous].filter(entry => entry?.bytes === bytes.byteLength) : [];
+  const hash = allowed.length ? await digest(bytes) : null;
+  check(allowed.some(entry => entry.sha256 === hash),
     'この版に対応する実データファイルを選んでください。');
   const data = validateCatalog(JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)));
   check(data.kind === 'game' && data.version === expected.version, '実データの版が一致しません。');
