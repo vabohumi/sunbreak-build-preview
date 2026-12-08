@@ -95,10 +95,20 @@ function ruleRow(rule, container) {
   const keyword = input('search', {placeholder: '例：弱点特効、じゃくてん'});
   const id = select([['', '選択'], ...catalogOptions(catalog.skills)], rule.id, {required: true});
   const mode = select(Object.entries(modes), rule.mode);
-  const level = input('number', {min: 1, value: rule.level ?? 1, required: true});
+  const level = select([], '', {required: true, className: 'rule-level'});
   function sync() {
-    level.disabled = mode.value === 'banned';
-    level.max = catalog.skills.find(skill => skill.id === id.value)?.max ?? 20;
+    const maximum = catalog.skills.find(skill => skill.id === id.value)?.max;
+    const previous = Number(level.value) || rule.level || 1;
+    level.disabled = !maximum || mode.value === 'banned';
+    if (level.disabled) {
+      level.replaceChildren(node('option', {value: String(previous)}, mode.value === 'banned' ? '対象外' : '—'));
+      return;
+    }
+    level.replaceChildren(...Array.from({length: maximum}, (_, index) => {
+      const value = index + 1;
+      return node('option', {value: String(value)}, 'Lv' + value + (value === maximum ? '（上限）' : ''));
+    }));
+    level.value = String(Math.min(previous, maximum));
   }
   function matchingSkills() {
     const term = kanaSearch(keyword.value);
@@ -130,7 +140,7 @@ function ruleRow(rule, container) {
   searchLabel.className = 'rule-search';
   const row = node('div', {className: 'rule'}, searchLabel, label('スキル', id), label('条件', mode), label('Lv', level),
     button('削除', () => { row.remove(); container.dispatchEvent(new Event('change', {bubbles: true})); }));
-  row.valueOf = () => ({id: id.value, mode: mode.value, level: mode.value === 'banned' ? 1 : level.valueAsNumber});
+  row.valueOf = () => ({id: id.value, mode: mode.value, level: mode.value === 'banned' ? 1 : Number(level.value)});
   sync();
   container.append(row);
   return keyword;
