@@ -10,6 +10,7 @@ const globalStatus = document.querySelector('#global-status');
 let catalog, db, saved, worker, update;
 let deviceCatalogInfo;
 let deviceCatalogActive = false;
+let sharedCatalog = false;
 let writing = false;
 let jobId = 0;
 let pendingSearch = 0;
@@ -626,7 +627,7 @@ function settingsView() {
   state.id = 'offline';
   state.setAttribute('role', 'status');
   const preview = node('div');
-  if (deviceCatalogInfo) {
+  if (deviceCatalogInfo && !sharedCatalog) {
     const feedback = node('p', {role: 'status'});
     const picker = input('file', {accept: '.json,application/json', onchange: async () => {
       const selected = picker.files[0];
@@ -823,6 +824,7 @@ async function setupPwa() {
 try {
   const [bundled, store] = await Promise.all([loadCatalog(), openStore()]);
   catalog = bundled.data;
+  sharedCatalog = catalog.publicCatalog === true;
   db = store;
   deviceCatalogInfo = bundled.localImport;
   if (deviceCatalogInfo) {
