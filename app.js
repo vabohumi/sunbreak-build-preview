@@ -250,7 +250,7 @@ function searchView() {
   node('details', {open: variants.some(item => query.fixed[item.part] === item.id)},
     node('summary', {}, '属性・装備固定・除外'), label('属性', element), grid(fixed),
     details('除外する装備', label('装備名で絞り込む', exclusionFilter), exclusionCount, exclusions)),
-  inline, actions(submit('装備を検索'), button('検索を停止', stopSearch), button('リセット', resetSearch)));
+  inline, actions(submit('装備を検索'), button('リセット', resetSearch), button('検索を停止', stopSearch)));
   app.append(panel(heading('装備検索'), form), block);
   renderResults();
 }
