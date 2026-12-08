@@ -349,6 +349,11 @@ function progressView() {
   const numbers = ['hr','mr','research'].map(key => input('number', {min: 0, max: 999, value: current[key] ?? ''}));
   const states = [['', '未入力'], ['true', 'はい'], ['false', 'いいえ']];
   const quest = flags.map(flag => select(states, current.flags[flag]));
+  const questFields = flags.map((flag, i) => node('div', {},
+    label(flag + '完了', quest[i]),
+    flag === '試験クエスト' && catalog.kind === 'synthetic'
+      ? p('※ 試用データ専用の架空のクエストです。「はい」にすると、ほかの進行条件も満たした場合に、対応する試験装備が「現在作成可能」の候補に入ります。', 'compact')
+      : null));
   const asFlag = field => field.value === '' ? null : field.value === 'true';
   return node('form', {onsubmit: event => {
     event.preventDefault();
@@ -357,7 +362,7 @@ function progressView() {
       flags.forEach((flag, i) => { records.progress.flags[flag] = asFlag(quest[i]); });
     }, '進行度を保存しました。');
   }}, grid(label('HR', numbers[0]), label('MR', numbers[1]), label('傀異研究Lv', numbers[2]),
-    flags.map((flag, i) => label(flag + '完了', quest[i]))),
+    questFields),
   actions(submit('進行度を保存')));
 }
 
