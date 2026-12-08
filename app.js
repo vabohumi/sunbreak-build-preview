@@ -3,7 +3,8 @@ import {appVersion, initial, elements, loadCatalog, readDeviceCatalog, setSnapsh
 import {openStore, read, write, backup, importBackup, saveEquipmentFile, readCatalogFile, saveCatalogFile} from './storage.js';
 import {readCharmPhoto} from './charm-ocr.js';
 import {recommendedSkills} from './skill-guide.js';
-import {showFurigana} from './furigana.js';
+import {readingParts, showFurigana} from './furigana.js';
+import {uiReadings} from './ui-readings.js';
 
 const app = document.querySelector('#app');
 const globalStatus = document.querySelector('#global-status');
@@ -11,6 +12,7 @@ let catalog, db, saved, worker, update;
 let deviceCatalogInfo;
 let deviceCatalogActive = false;
 let sharedCatalog = false;
+let skillLookup = [];
 let writing = false;
 let jobId = 0;
 let pendingSearch = 0;
@@ -54,6 +56,7 @@ const slotText = levels => levels.length ? levels.length + '枠 · ' + levels.ma
 const equipmentOptions = entries => entries.map(item => [item.id, item.name + ' · ' + slotText(item.slots)]);
 const gearOptions = () => [...equipmentOptions(catalog.gear), ...catalog.jewels.map(item => [item.id, item.name + ' · 必要枠 Lv' + item.level])];
 const searchText = value => value.trim().normalize('NFKC').toLowerCase();
+const kanaSearch = value => searchText(value).replace(/[ァ-ヶ]/g, char => String.fromCharCode(char.charCodeAt(0) - 0x60));
 const errorText = error => error?.message || '処理に失敗しました。';
 
 function message(text = '', error = false) {
@@ -89,6 +92,7 @@ async function edit(change, success, refresh = true) {
 }
 
 function ruleRow(rule, container) {
+  const keyword = input('search', {placeholder: '例：弱点特効、じゃくてん'});
   const id = select([['', '選択'], ...catalogOptions(catalog.skills)], rule.id, {required: true});
   const mode = select(Object.entries(modes), rule.mode);
   const level = input('number', {min: 1, value: rule.level ?? 1, required: true});
@@ -96,14 +100,40 @@ function ruleRow(rule, container) {
     level.disabled = mode.value === 'banned';
     level.max = catalog.skills.find(skill => skill.id === id.value)?.max ?? 20;
   }
+  function matchingSkills() {
+    const term = kanaSearch(keyword.value);
+    return skillLookup.filter(entry => !term || entry.name.includes(term) || entry.reading.includes(term));
+  }
+  keyword.addEventListener('input', () => {
+    const selected = id.value;
+    const matching = matchingSkills();
+    const options = matching.map(entry => entry.skill);
+    const current = selected && catalog.skills.find(skill => skill.id === selected);
+    if (current && !options.includes(current)) options.unshift(current);
+    id.replaceChildren(node('option', {value: ''}, matching.length ? 'スキルを選択' : '一致するスキルがありません'),
+      ...options.map(skill => node('option', {value: skill.id}, skill.name)));
+    id.value = selected;
+  });
+  keyword.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    const matching = matchingSkills();
+    if (matching.length === 1) {
+      id.value = matching[0].skill.id;
+      id.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    id.focus();
+  });
   id.addEventListener('change', sync);
   mode.addEventListener('change', sync);
-  const row = node('div', {className: 'rule'}, label('スキル', id), label('条件', mode), label('Lv', level),
+  const searchLabel = label('スキル名を検索', keyword);
+  searchLabel.className = 'rule-search';
+  const row = node('div', {className: 'rule'}, searchLabel, label('スキル', id), label('条件', mode), label('Lv', level),
     button('削除', () => { row.remove(); container.dispatchEvent(new Event('change', {bubbles: true})); }));
   row.valueOf = () => ({id: id.value, mode: mode.value, level: mode.value === 'banned' ? 1 : level.valueAsNumber});
   sync();
   container.append(row);
-  return id;
+  return keyword;
 }
 
 function searchView() {
@@ -850,9 +880,16 @@ try {
   for (const item of [...catalog.gear, ...catalog.jewels]) collectFlags(item.unlock);
   flags = [...labels].sort((a, b) => a.localeCompare(b, 'ja'));
   const dataset = document.querySelector('#dataset');
-  dataset.textContent = (catalog.kind === 'synthetic' ? '合成データで試用中' :
-    deviceCatalogActive ? '端末に取り込んだゲームデータ' : catalog.publicCatalog ? '実データで検索できます' : 'ローカル照合用ゲームデータ') + ' · ' + catalog.coverage;
-  if (deviceCatalogInfo && !deviceCatalogActive && !catalog.publicCatalog) dataset.append('　', node('a', {href: '#settings'}, '実データを読み込む'));
+  const readings = {...catalog.readings, ...uiReadings};
+  const longestReading = Object.keys(readings).reduce((max, word) => Math.max(max, word.length), 1);
+  skillLookup = catalog.skills.map(skill => ({skill, name: kanaSearch(skill.name),
+    reading: kanaSearch(readingParts(skill.name, readings, longestReading).map(([surface, reading]) => reading ?? surface).join(''))}));
+  dataset.hidden = sharedCatalog;
+  if (!sharedCatalog) {
+    dataset.textContent = (catalog.kind === 'synthetic' ? '合成データで試用中' :
+      deviceCatalogActive ? '端末に取り込んだゲームデータ' : 'ローカル照合用ゲームデータ') + ' · ' + catalog.coverage;
+    if (deviceCatalogInfo && !deviceCatalogActive) dataset.append('　', node('a', {href: '#settings'}, '実データを読み込む'));
+  }
   addEventListener('hashchange', () => { render(); app.focus({preventScroll: true}); });
   render();
   showFurigana(catalog.readings);
