@@ -691,7 +691,9 @@ function settingsView() {
   panel(heading('データとアプリ'), p('アプリ ' + appVersion + ' ／ データ ' + catalog.version),
     p(catalog.kind === 'synthetic' ? '出典　開発用の独自合成データ。ゲーム実データの収録はありません。' :
       'ゲーム版　' + catalog.gameBuilds.map(build =>
-        [build.platform, build.version, build.dlc, build.locale].join(' / ')).join('、'))));
+        [build.platform, build.version, build.dlc, build.locale].join(' / ')).join('、')),
+    catalog.sourceRefs?.includes('mhrice') ? node('p', {}, 'データ提供：',
+      node('a', {href:'https://github.com/wwylele/mhrice'}, 'MHRice')) : null));
 }
 
 function materialLookup() {
@@ -847,8 +849,8 @@ try {
   flags = [...labels].sort((a, b) => a.localeCompare(b, 'ja'));
   const dataset = document.querySelector('#dataset');
   dataset.textContent = (catalog.kind === 'synthetic' ? '合成データで試用中' :
-    deviceCatalogActive ? '端末に取り込んだゲームデータ' : 'ローカル照合用ゲームデータ') + ' · ' + catalog.coverage;
-  if (deviceCatalogInfo && !deviceCatalogActive) dataset.append('　', node('a', {href: '#settings'}, '実データを読み込む'));
+    deviceCatalogActive ? '端末に取り込んだゲームデータ' : catalog.publicCatalog ? '実データで検索できます' : 'ローカル照合用ゲームデータ') + ' · ' + catalog.coverage;
+  if (deviceCatalogInfo && !deviceCatalogActive && !catalog.publicCatalog) dataset.append('　', node('a', {href: '#settings'}, '実データを読み込む'));
   addEventListener('hashchange', () => { render(); app.focus({preventScroll: true}); });
   render();
   showFurigana(catalog.readings);
