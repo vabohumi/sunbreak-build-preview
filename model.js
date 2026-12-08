@@ -2,7 +2,7 @@ import {parts, weaponTypes} from './engine.js';
 import {normalizeWeakness} from './weakness.js';
 
 export const appVersion = '0.1.0';
-export const initial = () => ({progress: {hr: null, mr: null, research: null, dlc: true, flags: {}}, owned: {}, charms: [], sets: [], query: null, weakness: []});
+export const initial = () => ({progress: {hr: null, mr: null, research: null, dlc: true, flags: {}}, owned: {}, charms: [], augments: [], sets: [], query: null, weakness: []});
 export const validId = id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(id) &&
   !Object.hasOwn(Object.prototype, id);
 const integer = (value, max, min = 0) => Number.isInteger(value) && value >= min && value <= max;
@@ -46,6 +46,7 @@ export function validateQuery(query, data, charms, allowMissing = false) {
   check(object(query) && weaponTypes.includes(query.weaponType), '武器種を選択してください。');
   check(['owned','craft','all'].includes(query.scope) && (query.element === '' || elements.includes(query.element)), '検索範囲・属性を確認してください。');
   check(query.includeUnknown === undefined || typeof query.includeUnknown === 'boolean', '解放未確認候補の設定を確認してください。');
+  check(query.augmentation === undefined || ['include', 'normal', 'only'].includes(query.augmentation), '傀異錬成の検索設定を確認してください。');
   check(list(query.rules, 500), 'スキル条件が多すぎます。');
   const seen = new Set();
   for (const rule of query.rules) {
@@ -79,6 +80,7 @@ export function setSnapshot(result, query, version, name) {
 
 export function validateRecords(profile, data) {
   const {progress, owned, charms, sets, query} = profile;
+  const augments = profile.augments === undefined ? [] : profile.augments;
   check(object(progress) && ['hr','mr','research'].every(key => progress[key] === null || integer(progress[key], 999)) &&
     flag(progress.dlc) && object(progress.flags) && Object.entries(progress.flags).length <= 500 &&
     Object.entries(progress.flags).every(([key, value]) => name(key) && flag(value)), '進行度データが破損しています。');
@@ -90,6 +92,12 @@ export function validateRecords(profile, data) {
     (c.notes === undefined || (list(c.notes, 2 - Object.keys(c.skills).length) &&
       c.notes.every(skill => object(skill) && name(skill.name) && integer(skill.level, 20, 1))))) &&
     unique(charms), '護石データが破損しています。');
+  check(list(augments, 1000) && augments.every(record => object(record) && validId(record.id) &&
+    record.id.startsWith('augment-') && validId(record.baseId) && integer(record.number, 99999, 1) &&
+    slots(record.slots) && object(record.changes) && Object.entries(record.changes).length <= 500 &&
+    Object.entries(record.changes).every(([id, delta]) => validId(id) && integer(delta, 20, -20) && delta !== 0)) &&
+    unique(augments) && new Set(augments.map(record => record.baseId + ':' + record.number)).size === augments.length,
+  '傀異錬成防具のデータが破損しています。');
   check(list(sets, 500) && sets.every(s => object(s) && validId(s.id) && validId(s.version) && name(s.name) &&
     typeof s.createdAt === 'string' && Number.isFinite(Date.parse(s.createdAt)) &&
     list(s.items, 7) && s.items.length === 7 && s.items.every((id, i) => validId(id) || (id === null && i === 6)) &&

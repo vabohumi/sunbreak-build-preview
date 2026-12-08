@@ -1,4 +1,4 @@
-import {parts, partNames, weaponTypes, evaluate, candidates} from './engine.js';
+import {parts, partNames, weaponTypes, armorParts, augmentedGear, evaluate, candidates} from './engine.js';
 import {appVersion, initial, elements, loadCatalog, readDeviceCatalog, setSnapshot, validateQuery, validateRecords} from './model.js';
 import {openStore, read, write, backup, importBackup, saveEquipmentFile, readCatalogFile, saveCatalogFile} from './storage.js';
 import {readCharmPhoto} from './charm-ocr.js';
@@ -150,6 +150,9 @@ function searchView() {
   const query = draft ?? saved.records.query ?? {scope: 'all', rules: [], fixed: {}, excluded: []};
   const weaponType = select([['', '武器種を選択'], ...option(weaponTypes)], query.weaponType, {required: true});
   const scope = select(Object.entries(scopeNames), query.scope);
+  const augmentation = select([['include', '通常・錬成済みを含める'], ['normal', '通常防具のみ'],
+    ['only', '錬成済みを1個以上使う']], query.augmentation ?? 'include');
+  const variants = augmentedGear(catalog, saved.records.augments);
   const includeUnknown = input('checkbox', {checked: query.includeUnknown !== false});
   const uncertainty = node('label', {className: 'check', hidden: catalog.kind !== 'game' || scope.value !== 'craft'}, includeUnknown,
     '進行度で除外できない解放未確認の装備も含める');
@@ -157,7 +160,7 @@ function searchView() {
   const element = select([['', '指定なし'], ...option(elements)], query.element);
   const rows = node('div');
   for (const rule of query.rules) ruleRow(rule, rows);
-  const fixedItems = part => catalog.gear.filter(item =>
+  const fixedItems = part => [...catalog.gear, ...(augmentation.value === 'normal' ? [] : variants)].filter(item =>
     item.part === part && (part !== 'weapon' || item.type === weaponType.value));
   const fixed = parts.map((part, i) => label(partNames[i], select([['', '指定なし'], ...(part === 'charm'
     ? [['none', '護石なし'], ...equipmentOptions(saved.records.charms)] : equipmentOptions(fixedItems(part)))], query.fixed[part])));
@@ -166,11 +169,21 @@ function searchView() {
     field.replaceChildren(...[['', '指定なし'], ...equipmentOptions(fixedItems('weapon'))]
       .map(([id, title]) => node('option', {value: id}, title)));
   });
+  augmentation.addEventListener('change', () => {
+    for (const part of armorParts) {
+      const field = fixed[parts.indexOf(part)].lastChild;
+      const previous = field.value;
+      field.replaceChildren(...[['', '指定なし'], ...equipmentOptions(fixedItems(part))]
+        .map(([id, title]) => node('option', {value: id}, title)));
+      field.value = previous;
+      if (field.selectedIndex < 0) field.selectedIndex = 0;
+    }
+  });
   const exclusions = node('div', {className: 'scroll'});
   const excluded = new Set(query.excluded);
   const exclusionFilter = input('search', {placeholder: '装備名で絞り込む'});
   const exclusionCount = p('', 'compact');
-  const exclusionItems = [...catalogOptions(catalog.gear), ...catalogOptions(saved.records.charms)];
+  const exclusionItems = [...catalogOptions(catalog.gear), ...catalogOptions(variants), ...catalogOptions(saved.records.charms)];
   function updateExclusions() {
     const term = searchText(exclusionFilter.value);
     const matches = exclusionItems.filter(([id, name]) => term ? searchText(name).includes(term) : excluded.has(id));
@@ -193,6 +206,7 @@ function searchView() {
   const inline = node('p', {className: 'error', role: 'alert', tabIndex: -1, hidden: true});
   const collect = () => ({
     weaponType: weaponType.value, scope: scope.value, element: element.value,
+    augmentation: augmentation.value,
     rules: Array.from(rows.children, row => row.valueOf()),
     fixed: Object.fromEntries(fixed.map((field, i) => [parts[i], field.lastChild.value]).filter(([, value]) => value)),
     excluded: [...excluded],
@@ -206,7 +220,7 @@ function searchView() {
     draft = query;
     let ticket = 0;
     try {
-      validateQuery(query, catalog, saved.records.charms);
+      validateQuery(query, {...catalog, gear: [...catalog.gear, ...(query.augmentation === 'normal' ? [] : variants)]}, saved.records.charms);
       worker?.terminate();
       worker = null;
       ticket = pendingSearch = ++jobId;
@@ -226,7 +240,7 @@ function searchView() {
       inline.hidden = false;
       inline.focus();
     }
-  }}, grid(label('武器種', weaponType), label('検索範囲', scope)), uncertainty,
+  }}, grid(label('武器種', weaponType), label('検索範囲', scope)), label('傀異錬成防具', augmentation), uncertainty,
   node('fieldset', {}, node('legend', {}, 'スキル条件'), rows,
     button('スキル条件を追加', () => {
       ruleRow({mode: 'required'}, rows).focus();
@@ -314,7 +328,8 @@ function itemDetails(item) {
       (item.elementValue ? ' ／ ' + item.element + ' ' + item.elementValue : '') +
       (item.subElementValue ? ' ／ ' + item.subElement + ' ' + item.subElementValue : '') +
       ' ／ 百竜スロット ' + slotText(item.rampageSlots), 'compact'),
-    item.defense === undefined ? null : p('防御力 ' + item.defense + (resistances
+    item.augmentation ? p('錬成のスキル増減：' + augmentSkillsText(item.augmentation.changes), 'compact') : null,
+    item.defense === undefined ? null : p((item.augmentation ? '錬成前の防御力 ' : '防御力 ') + item.defense + (resistances
       ? ' ／ 火 ' + resistances.fire + '・水 ' + resistances.water + '・雷 ' + resistances.thunder +
         '・氷 ' + resistances.ice + '・龍 ' + resistances.dragon : ''), 'compact'),
     item.recipes?.length ? details('必要素材', item.recipes.map(recipe => node('section', {},
@@ -453,7 +468,111 @@ function inventoryView() {
           if (records.query?.fixed.charm === charm.id) delete records.query.fixed.charm;
         }, '護石を削除しました。');
       })))));
+  app.append(augmentationView());
   if (catalog.materials?.length) app.append(materialLookup());
+}
+
+function augmentSkillsText(changes) {
+  return Object.entries(changes).map(([id, change]) =>
+    (catalog.skills.find(skill => skill.id === id)?.name ?? id) + ' ' + (change > 0 ? '+' : '') + change).join(' ／ ') || '変更なし';
+}
+
+function augmentationView() {
+  const records = saved.records.augments ?? [];
+  const armor = catalog.gear.filter(item => armorParts.includes(item.part));
+  const filter = input('search', {placeholder: '防具名の一部'});
+  const baseField = select([['', '防具を選択']], '', {required: true});
+  const editor = node('div');
+  function updateBases() {
+    const term = searchText(filter.value);
+    baseField.replaceChildren(...[['', '防具を選択'], ...equipmentOptions(
+      armor.filter(item => !term || searchText(item.name).includes(term)).slice(0, 100))]
+      .map(([id, title]) => node('option', {value: id}, title)));
+    editor.replaceChildren();
+  }
+  filter.addEventListener('input', updateBases);
+  baseField.addEventListener('change', () => {
+    const base = armor.find(item => item.id === baseField.value);
+    editor.replaceChildren(...(base ? [augmentationEditor(base, records)] : []));
+  });
+  updateBases();
+  return panel(heading('傀異錬成防具'),
+    p('防具を1個ずつ登録します。同じ防具でも、錬成結果ごとに別の候補になります。', 'compact'),
+    grid(label('防具名で絞り込む', filter), label('錬成した防具', baseField)), editor,
+    records.map(record => {
+      const base = armor.find(item => item.id === record.baseId);
+      return details((base?.name ?? record.baseId) + '（錬成 ' + record.number + '） · ' + slotText(record.slots),
+        p(augmentSkillsText(record.changes), 'compact'),
+        base && augmentedGear(catalog, [record]).length ? augmentationEditor(base, records, record)
+          : p('この錬成防具は現行データでは検索に使えません。', 'compact'),
+        button('錬成防具を削除', () => {
+          if (!confirm('この錬成防具を削除しますか？')) return;
+          saveAugments(profile => {
+            profile.augments = profile.augments.filter(item => item.id !== record.id);
+            for (const [part, id] of Object.entries(profile.query?.fixed ?? {})) {
+              if (id === record.id) delete profile.query.fixed[part];
+            }
+          }, '錬成防具を削除しました。');
+        }));
+    }));
+}
+
+async function saveAugments(change, status) {
+  if (!await edit(change, status, false)) return;
+  worker?.terminate();
+  worker = null;
+  pendingSearch = 0;
+  jobId++;
+  draft = null;
+  resultState = null;
+  render();
+}
+
+function augmentationEditor(base, records, existing) {
+  const levels = new Map();
+  const entries = node('div');
+  const add = button('追加されたスキルを選ぶ', () => {
+    const skill = catalog.skills.find(skill => skill.id === picker.value);
+    if (!skill || levels.has(skill.id)) return;
+    addSkill(skill, 1, true);
+    picker.value = '';
+  });
+  const picker = select([['', 'スキルを選択'], ...catalogOptions(catalog.skills.filter(skill => !base.skills[skill.id]))], '');
+  function addSkill(skill, value, removable) {
+    const original = base.skills[skill.id] ?? 0;
+    const level = select(Array.from({length: skill.max + 1}, (_, current) => {
+      const delta = current - original;
+      return [current, 'Lv' + current + (current === 0 ? '（なし）' : '') +
+        (delta ? ' ／ ' + (delta > 0 ? '+' : '') + delta : ' ／ 変更なし')];
+    }), value);
+    const row = grid(label(skill.name + '（錬成前 Lv' + original + '）', level),
+      removable ? button('行を削除', () => { levels.delete(skill.id); row.remove(); }) : null);
+    levels.set(skill.id, level);
+    entries.append(row);
+  }
+  for (const skill of catalog.skills) {
+    const original = base.skills[skill.id] ?? 0;
+    const delta = existing?.changes[skill.id] ?? 0;
+    if (original || delta) addSkill(skill, original + delta, !original);
+  }
+  const currentSlots = existing?.slots ?? base.slots;
+  const slots = Array.from({length: 3}, (_, index) => select([[0, 'なし'], [1, 'Lv1'], [2, 'Lv2'], [3, 'Lv3'], [4, 'Lv4']],
+    currentSlots[index] ?? 0));
+  return node('form', {onsubmit: event => {
+    event.preventDefault();
+    const changes = Object.fromEntries([...levels].map(([id, level]) =>
+      [id, Number(level.value) - (base.skills[id] ?? 0)]).filter(([, delta]) => delta));
+    const nextSlots = slots.map(slot => Number(slot.value)).filter(Boolean).sort((a, b) => b - a);
+    const number = existing?.number ?? Math.max(0, ...records.filter(item => item.baseId === base.id).map(item => item.number)) + 1;
+    const record = {id: existing?.id ?? 'augment-' + crypto.randomUUID(), baseId: base.id, number, changes, slots: nextSlots};
+    saveAugments(profile => {
+      const current = profile.augments ?? [];
+      profile.augments = existing ? current.map(item => item.id === record.id ? record : item) : [...current, record];
+    }, '錬成防具を保存しました。');
+  }}, node('fieldset', {}, node('legend', {}, '錬成後のスキルLv'), entries, grid(label('追加スキル', picker), add)),
+  node('fieldset', {}, node('legend', {}, '錬成後の通常スロット'),
+    p('錬成前：' + slotText(base.slots), 'compact'), grid(slots.map((slot, index) => label((index + 1) + '枠目', slot)))),
+  actions(submit(existing ? '錬成防具を更新' : '錬成防具を登録')));
 }
 
 function photoView() {
@@ -703,8 +822,9 @@ function settingsView() {
       const parsed = await importBackup(selected, catalog);
       if (file.files[0] !== selected) return;
       const records = parsed.records;
-      preview.append(p(parsed.version + ' ／ 護石 ' + records.charms.length + ' 件 ／ 所持品 ' +
-        Object.keys(records.owned).length + ' 種 ／ マイセット ' + records.sets.length + ' 件 ／ 未解決の所持品・護石 ' + parsed.unresolved + ' 件'),
+      preview.append(p(parsed.version + ' ／ 護石 ' + records.charms.length + ' 件 ／ 錬成防具 ' + records.augments.length +
+        ' 件 ／ 所持品 ' + Object.keys(records.owned).length + ' 種 ／ マイセット ' + records.sets.length +
+        ' 件 ／ 現行データで未解決 ' + parsed.unresolved + ' 件'),
       button('現在のデータを書き出して復元', () => {
         if (!confirm('現在の端末内データをバックアップし、選択した内容で置き換えますか？')) return;
         backup(saved.records, catalog.version);

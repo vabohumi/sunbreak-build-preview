@@ -2,6 +2,26 @@ export const parts = ['weapon', 'head', 'chest', 'arms', 'waist', 'legs', 'charm
 export const partNames = ['武器', '頭', '胴', '腕', '腰', '脚', '護石'];
 export const weaponTypes = ['大剣','太刀','片手剣','双剣','ハンマー','狩猟笛','ランス','ガンランス','スラッシュアックス','チャージアックス','操虫棍','ライトボウガン','ヘビィボウガン','弓'];
 
+export const armorParts = parts.slice(1, 6);
+
+export function augmentedGear(data, records = []) {
+  const tops = new Map(data.skills.map(skill => [skill.id, skill.max]));
+  const bases = new Map(data.gear.filter(item => armorParts.includes(item.part)).map(item => [item.id, item]));
+  return records.flatMap(record => {
+    const base = bases.get(record.baseId);
+    if (!base) return [];
+    const skills = {...base.skills};
+    for (const [id, delta] of Object.entries(record.changes)) {
+      const level = (skills[id] ?? 0) + delta;
+      if (!tops.has(id) || level < 0 || level > tops.get(id)) return [];
+      if (level) skills[id] = level;
+      else delete skills[id];
+    }
+    return [{...base, id: record.id, name: base.name + '（錬成 ' + record.number + '）',
+      augmentation: record, skills, slots: record.slots}];
+  });
+}
+
 export function unlock(rule, progress) {
   if (rule === null) return {state: 'unknown', reason: '解放条件不明'};
   if (rule.all || rule.any) {
@@ -49,11 +69,12 @@ export function candidates(data, profile, query) {
     if (state !== 'open') notice[state]++;
     return state === 'open';
   }
-  const groups = parts.slice(0, 6).map(part => data.gear.filter(item =>
+  const variants = query.augmentation === 'normal' ? [] : augmentedGear(data, profile.augments);
+  const groups = parts.slice(0, 6).map(part => [...variants, ...data.gear].filter(item =>
     item.part === part && (part !== 'weapon' || (item.type === query.weaponType &&
       (!query.element || item.element === query.element || (query.element !== '無' && item.subElement === query.element)))) &&
     (!query.fixed[part] || query.fixed[part] === item.id) &&
-    !query.excluded.includes(item.id) && eligible(item)));
+    !query.excluded.includes(item.id) && (item.augmentation || eligible(item))));
   groups.push([null, ...profile.charms].filter(charm =>
     (!query.fixed.charm || query.fixed.charm === (charm?.id ?? 'none')) &&
     !query.excluded.includes(charm?.id ?? 'none')));
@@ -67,6 +88,7 @@ export function addSkills(total, skills) {
 export function evaluate(result, data, profile, query, allowed = candidates(data, profile, query)) {
   const {items, placements} = result;
   if (items.length !== parts.length || items.some((item, i) => !allowed.groups[i].includes(item))) return null;
+  if (query.augmentation === 'only' && !items.some(item => item?.augmentation)) return null;
   const position = new Set();
   const raw = {};
   const used = {};
@@ -74,9 +96,10 @@ export function evaluate(result, data, profile, query, allowed = candidates(data
   const rows = items.map(item => {
     if (!item) return null;
     addSkills(raw, item.skills);
-    const owned = item.part === 'charm' || (profile.owned[item.id] ?? 0) > 0;
+    const owned = Boolean(item.augmentation) || item.part === 'charm' || (profile.owned[item.id] ?? 0) > 0;
     return {item, owned, availability: item.part === 'charm'
-      ? {state: 'unknown', reason: '護石の合法性は未検証'} : availability(item, profile.progress, data.kind === 'game'),
+      ? {state: 'unknown', reason: '護石の合法性は未検証'} : item.augmentation
+        ? {state: 'open', reason: '所持品に登録した傀異錬成防具'} : availability(item, profile.progress, data.kind === 'game'),
       slots: item.slots.map(level => ({level}))};
   });
   for (const {part, slot, id} of placements) {
@@ -161,6 +184,8 @@ export function* search(data, profile, query, limit = 15, budget = 2400) {
     (item?.slots ?? []).reduce((sum, level) => sum + jewelMaximum[i][level], 0));
   const remaining = [required.map(() => 0)];
   const contributions = allowed.groups.map(group => group.map(itemMaximum));
+  const remainingAugmented = allowed.groups.map(group => group.some(item => item?.augmentation));
+  for (let i = parts.length - 2; i >= 0; i--) remainingAugmented[i] ||= remainingAugmented[i + 1];
   for (let part = parts.length - 1; part >= 0; part--) {
     remaining.unshift(remaining[0].map((sum, skill) =>
       sum + contributions[part].reduce((best, levels) => Math.max(best, levels[skill]), 0)));
@@ -222,9 +247,10 @@ export function* search(data, profile, query, limit = 15, budget = 2400) {
     if (localGame && !partial) yield* place(slots, index + 1);
   }
 
-  function* equip(index) {
+  function* equip(index, hasAugment = false) {
     yield* checkpoint();
     if (partial || required.some((rule, skill) => selected[skill] + remaining[index][skill] < rule.level)) return;
+    if (query.augmentation === 'only' && !hasAugment && !remainingAugmented[index]) return;
     if (index === parts.length) {
       const slots = items.flatMap((item, part) => (item?.slots ?? []).map((level, index) => ({level, index, part})));
       if (localGame) slots.sort((a, b) => a.level - b.level);
@@ -243,7 +269,7 @@ export function* search(data, profile, query, limit = 15, budget = 2400) {
       items[index] = item;
       const levels = contributions[index][position];
       levels.forEach((level, skill) => { selected[skill] += level; });
-      yield* equip(index + 1);
+      yield* equip(index + 1, hasAugment || Boolean(item?.augmentation));
       levels.forEach((level, skill) => { selected[skill] -= level; });
     }
   }

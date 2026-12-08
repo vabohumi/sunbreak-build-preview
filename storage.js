@@ -1,4 +1,5 @@
 import {appVersion, validateRecords} from './model.js';
+import {augmentedGear} from './engine.js';
 import {normalizeWeakness} from './weakness.js';
 
 export function openStore() {
@@ -104,12 +105,13 @@ export async function importBackup(file, data) {
       for (const child of Object.values(value)) pending.push([child, depth + 1]);
     }
   }
-  const {progress, owned, charms, sets, query, weakness = []} = envelope.records ?? {};
-  const records = validateRecords({progress, owned, charms, sets, query,
+  const {progress, owned, charms, augments = [], sets, query, weakness = []} = envelope.records ?? {};
+  const records = validateRecords({progress, owned, charms, augments, sets, query,
     weakness: Array.isArray(weakness) && weakness.length === 0 ? [] : normalizeWeakness(weakness)}, data);
   const ids = new Set([...data.gear, ...data.jewels].map(item => item.id));
   const skills = new Map(data.skills.map(skill => [skill.id, skill.max]));
-  const unresolved = Object.keys(records.owned).filter(id => !ids.has(id)).length +
+  const unresolved = augments.length - augmentedGear(data, augments).length +
+    Object.keys(records.owned).filter(id => !ids.has(id)).length +
     records.charms.filter(charm => Object.entries(charm.skills).some(([id, level]) => level > (skills.get(id) ?? 0))).length;
   return {records, unresolved, version: envelope.dataVersion === data.version ? data.version : '異なるデータ版'};
 }
